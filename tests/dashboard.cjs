@@ -72,6 +72,34 @@ async function test() {
   assert.equal(el("scoreTag").textContent, "BLOCKED");
   assert.equal(el("toggleInput")["aria-expanded"], "false");
 
+  // A valid decision label can still contradict the imported score.
+  const contradictory = {...single, decision: "READY"};
+  for (const report of [contradictory, {before:contradictory, after:single},
+                       {before:single, after:contradictory}]) {
+    paste(report);
+    assert.equal(el("report").classList.contains("open"), false);
+    assert.match(el("parseError").textContent, /score/i);
+  }
+  for (const [score, decision] of [
+    [0, "BLOCKED"], [49, "BLOCKED"], [50, "NOT READY"], [74, "NOT READY"],
+    [75, "READY WITH WARNINGS"], [89, "READY WITH WARNINGS"], [90, "READY"], [100, "READY"],
+  ]) {
+    const valid = {...single, decision, score: {score, readiness: decision}};
+    paste(valid);
+    assert.equal(el("report").classList.contains("open"), true);
+    assert.equal(el("scoreTag").textContent, decision);
+    const wrong = decision === "READY" ? "BLOCKED" : "READY";
+    paste({...valid, decision: wrong, score: {score, readiness: wrong}});
+    assert.match(el("parseError").textContent, /score/i);
+    paste({...valid, score: {score, readiness: wrong}});
+    assert.match(el("parseError").textContent, /score/i);
+  }
+  // One unresolved blocker overrides a 75-point score band.
+  paste({...single, score: {score: 75, readiness: "READY WITH WARNINGS", blocker_count: 1},
+         findings: [{severity: "BLOCKER", category: "testing", title: "Failed tests"}]});
+  assert.equal(el("report").classList.contains("open"), true);
+  assert.equal(el("scoreTag").textContent, "BLOCKED");
+
   // Incomplete check evidence with non-incomplete decision is rejected
   paste({...single, checks: {...demo.checks, run_tests: "completed"}});
   assert.match(el("parseError").textContent, /missing check evidence/);

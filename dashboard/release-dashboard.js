@@ -21,13 +21,22 @@ function validate(report) {
         (f.line == null || (Number.isInteger(f.line) && f.line > 0)))) {
     throw new Error("Expected a version 1 BobShip engine report. Convert raw snapshots with e2e_pipeline.py.");
   }
-  if (report.decision !== "ASSESSMENT INCOMPLETE" &&
-      (report.evidence_issues.length || checkNames.some(name => report.checks[name] !== "completed"))) {
+  // Incomplete reports show diagnostic points only, with no release verdict.
+  if (report.decision === "ASSESSMENT INCOMPLETE") return report;
+  if (report.evidence_issues.length || checkNames.some(name => report.checks[name] !== "completed")) {
     throw new Error("Release decision conflicts with missing check evidence.");
   }
-  if (report.decision !== "ASSESSMENT INCOMPLETE" && report.decision !== "BLOCKED" &&
-      report.findings.some(f => f.severity === "BLOCKER")) {
+  const blocked = report.findings.some(f => f.severity === "BLOCKER") || report.score.blocker_count > 0;
+  if (blocked && report.decision !== "BLOCKED") {
     throw new Error("Release decision conflicts with unresolved blocker findings.");
+  }
+  // Validate the engine's score bands without recomputing its score. A
+  // blocker overrides the decision but does not change the numeric band.
+  const {score, readiness} = report.score;
+  const band = score >= 90 ? "READY" : score >= 75 ? "READY WITH WARNINGS" :
+               score >= 50 ? "NOT READY" : "BLOCKED";
+  if ((readiness !== undefined && readiness !== band) || (!blocked && report.decision !== band)) {
+    throw new Error("Release decision or readiness conflicts with the reported score.");
   }
   return report;
 }
